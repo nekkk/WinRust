@@ -1,0 +1,197 @@
+//! The folder tree without its window: which folders are open, what was read of each and the rows this makes. No Windows calls.
+use super::super::nav_pins::NavItem;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::time::SystemTime;
+
+/// A folder of the tree. `kids`: the folders in it by their names, None until they were read.
+#[derive(Default)]
+struct Node { open: bool, kids: Option<Vec<Kid>>, stamp: Stamp }
+
+/// `leaf`: there is no folder in it, so its row has no arrow.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) struct Kid { pub(crate) name: String, pub(crate) leaf: bool }
+
+/// What tells one state of a folder from another: its time and whether hidden and system folders are shown. No time: always read again.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(crate) struct Stamp { pub(crate) time: Option<SystemTime>, pub(crate) hidden: bool, pub(crate) system: bool }
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Fold { Leaf, Closed, Open }
+
+/// A row's place in the tree: 0 = a drive, whose row is there without the tree too.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) struct Branch { pub(crate) depth: u16, pub(crate) fold: Fold }
+
+/// The glyph of a folder of the tree.
+pub(crate) const FOLDER_GLYPH: &str = "\u{E8B7}";
+
+/// One name for a folder, however it is spelled.
+pub(crate) fn key(path: &Path) -> String { path.to_string_lossy().trim_end_matches('\\').to_lowercase() }
+
+#[derive(Default)]
+pub(crate) struct Tree { nodes: HashMap<String, Node> }
+
+impl Tree {
+    pub(crate) fn is_open(&self, path: &Path) -> bool { self.nodes.get(&key(path)).is_some_and(|n| n.open) }
+
+    /// Opens or closes a folder; true = its folders have to be read first. One that was open before shows what it had meanwhile.
+    pub(crate) fn set_open(&mut self, path: &Path, open: bool) -> bool {
+        let node = self.nodes.entry(key(path)).or_default();
+        node.open = open;
+        open && node.kids.is_none()
+    }
+
+    pub(crate) fn stamp(&self, path: &Path) -> Stamp { self.nodes.get(&key(path)).map(|n| n.stamp).unwrap_or_default() }
+
+    /// Takes what was read of a folder (None: it could not be, so it closes). False = no row changes.
+    pub(crate) fn take(&mut self, path: &Path, stamp: Stamp, kids: Option<Vec<Kid>>) -> bool {
+        let Some(node) = self.nodes.get_mut(&key(path)) else { return false };
+        node.stamp = stamp;
+        let open = node.open && kids.as_ref().is_some_and(|k| !k.is_empty());
+        if open == node.open && kids == node.kids { return false; }
+        let shown = node.open;
+        (node.open, node.kids) = (open, kids);
+        shown || node.kids.as_ref().is_some_and(Vec::is_empty)
+    }
+
+    /// The folder on screen holds folders: its row has an arrow from now on. True = it had none.
+    pub(crate) fn has_folders(&mut self, path: &Path) -> bool {
+        let Some((parent, name)) = path.parent().zip(path.file_name()) else { return false };
+        let name = name.to_string_lossy();
+        if self.nodes.get(&key(path)).is_some_and(|n| n.kids.as_ref().is_some_and(Vec::is_empty)) { self.nodes.remove(&key(path)); }
+        let kid = self.nodes.get_mut(&key(parent)).and_then(|n| n.kids.as_mut()).and_then(|k| k.iter_mut().find(|k| k.name.eq_ignore_ascii_case(&name)));
+        kid.is_some_and(|k| std::mem::replace(&mut k.leaf, false))
+    }
+
+    /// The folders of the rows that are open, to look whether they changed.
+    pub(crate) fn open_rows(&self, rows: &[NavItem]) -> Vec<(PathBuf, Stamp)> {
+        let open = rows.iter().filter(|r| r.tree.is_some_and(|b| b.fold == Fold::Open));
+        open.map(|r| (r.path.clone(), self.stamp(&r.path))).collect()
+    }
+
+    /// Puts the folders of the open rows below them, in place of those that were there.
+    pub(crate) fn weave(&self, rows: &mut Vec<NavItem>) {
+        let old = std::mem::take(rows);
+        for mut it in old {
+            let Some(b) = it.tree else { rows.push(it); continue };
+            if b.depth > 0 { continue; }
+            let path = it.path.clone();
+            it.tree = Some(Branch { depth: 0, fold: self.fold(&key(&path), false) });
+            rows.push(it);
+            self.add(&path, &key(&path), 1, rows);
+        }
+    }
+
+    fn fold(&self, key: &str, leaf: bool) -> Fold {
+        match self.nodes.get(key) {
+            Some(n) if n.kids.as_ref().is_some_and(Vec::is_empty) => Fold::Leaf,
+            Some(n) if n.open => Fold::Open,
+            _ if leaf => Fold::Leaf,
+            _ => Fold::Closed,
+        }
+    }
+
+    fn add(&self, path: &Path, at: &str, depth: u16, rows: &mut Vec<NavItem>) {
+        let Some(kids) = self.nodes.get(at).filter(|n| n.open).and_then(|n| n.kids.as_ref()) else { return };
+        rows.reserve(kids.len());
+        for kid in kids {
+            let path = crate::exact::row_path(path, &kid.name);
+            let at = key(&path);
+            let fold = self.fold(&at, kid.leaf);
+            rows.push(NavItem { title: kid.name.clone(), path: path.clone(), glyph: FOLDER_GLYPH, cap: None, sec: None, tree: Some(Branch { depth, fold }) });
+            if fold == Fold::Open { self.add(&path, &at, depth + 1, rows); }
+        }
+    }
+
+    /// Opens what leads to `dir` below the drive `root`; Some = a folder on the way that has to be read before it goes on.
+    pub(crate) fn open_to(&mut self, root: &Path, dir: &Path) -> Option<PathBuf> {
+        let mut way: Vec<&Path> = dir.ancestors().skip(1).take_while(|p| key(p).len() >= key(root).len()).collect();
+        way.reverse();
+        way.into_iter().find(|p| self.set_open(p, true)).map(Path::to_path_buf)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn drive(root: &str) -> NavItem {
+        NavItem { title: root.into(), path: root.into(), glyph: "", cap: Some((1, 2)), sec: None, tree: Some(Branch { depth: 0, fold: Fold::Closed }) }
+    }
+    fn kids(names: &[&str]) -> Option<Vec<Kid>> { Some(names.iter().map(|n| Kid { name: n.to_string(), leaf: n.starts_with('_') }).collect()) }
+    fn shown(tree: &Tree) -> Vec<(String, u16, Fold)> {
+        let mut rows = vec![drive(r"C:\"), drive(r"D:\")];
+        tree.weave(&mut rows);
+        let once = rows.len();
+        tree.weave(&mut rows);
+        assert_eq!(rows.len(), once, "the rows of before are replaced, not kept");
+        rows.into_iter().map(|r| (r.path.to_string_lossy().into_owned(), r.tree.unwrap().depth, r.tree.unwrap().fold)).collect()
+    }
+    fn row(p: &str, depth: u16, fold: Fold) -> (String, u16, Fold) { (p.into(), depth, fold) }
+
+    #[test]
+    fn folders_stand_below_their_folder_and_come_back_as_they_were() {
+        let (c, d) = (row(r"C:\", 0, Fold::Open), row(r"D:\", 0, Fold::Closed));
+        let mut t = Tree::default();
+        assert_eq!(shown(&t), [row(r"C:\", 0, Fold::Closed), d.clone()]);
+        assert!(t.set_open(Path::new(r"C:\"), true), "not read yet");
+        assert_eq!(shown(&t), [c.clone(), d.clone()]);
+        assert!(t.take(Path::new(r"C:\"), Stamp::default(), kids(&["Users", "_Empty"])));
+        t.set_open(Path::new(r"c:\users"), true);
+        t.take(Path::new(r"C:\Users"), Stamp::default(), kids(&["me"]));
+        let all = [c, row(r"C:\Users", 1, Fold::Open), row(r"C:\Users\me", 2, Fold::Closed), row(r"C:\_Empty", 1, Fold::Leaf), d.clone()];
+        assert_eq!(shown(&t), all);
+        t.set_open(Path::new(r"C:\"), false);
+        assert_eq!(shown(&t), [row(r"C:\", 0, Fold::Closed), d]);
+        assert!(!t.set_open(Path::new(r"C:\"), true), "its folders are still known");
+        assert_eq!(shown(&t), all);
+    }
+
+    #[test]
+    fn a_folder_without_folders_loses_its_arrow_until_it_gets_one() {
+        let (mut t, c, a) = (Tree::default(), Path::new(r"C:\"), Path::new(r"C:\a"));
+        t.set_open(c, true);
+        t.take(c, Stamp::default(), kids(&["a"]));
+        t.set_open(a, true);
+        assert!(t.take(a, Stamp::default(), kids(&[])));
+        assert_eq!(shown(&t)[1], row(r"C:\a", 1, Fold::Leaf));
+        t.take(c, Stamp::default(), Some(vec![Kid { name: "a".into(), leaf: true }]));
+        assert!(t.has_folders(Path::new(r"C:\A")));
+        assert!(!t.has_folders(a));
+        assert_eq!(shown(&t)[1], row(r"C:\a", 1, Fold::Closed));
+    }
+
+    #[test]
+    fn a_folder_that_cannot_be_read_closes() {
+        let (mut t, c) = (Tree::default(), Path::new(r"C:\"));
+        t.set_open(c, true);
+        assert!(t.take(c, Stamp::default(), None));
+        assert!(!t.is_open(c));
+        assert!(!t.take(Path::new(r"X:\"), Stamp::default(), kids(&["a"])), "nobody asked for it");
+    }
+
+    #[test]
+    fn the_same_folders_again_change_no_row() {
+        let (mut t, c) = (Tree::default(), Path::new(r"C:\"));
+        t.set_open(c, true);
+        assert!(t.take(c, Stamp::default(), kids(&["a"])));
+        assert!(!t.take(c, Stamp { hidden: true, ..Stamp::default() }, kids(&["a"])));
+        assert!(t.stamp(c).hidden, "but the time is the new one");
+    }
+
+    #[test]
+    fn the_way_to_a_folder_is_read_step_by_step() {
+        let (mut t, c) = (Tree::default(), Path::new(r"C:\"));
+        let dir = Path::new(r"C:\Users\me\Documents");
+        assert_eq!(t.open_to(c, dir).as_deref(), Some(c));
+        t.take(c, Stamp::default(), kids(&["Users"]));
+        assert_eq!(t.open_to(c, dir).as_deref(), Some(Path::new(r"C:\Users")));
+        t.take(Path::new(r"C:\Users"), Stamp::default(), kids(&["me"]));
+        assert_eq!(t.open_to(c, dir).as_deref(), Some(Path::new(r"C:\Users\me")));
+        t.take(Path::new(r"C:\Users\me"), Stamp::default(), kids(&["Documents"]));
+        assert_eq!(t.open_to(c, dir), None);
+        assert!(!t.is_open(dir), "the folder itself stays as it is");
+        assert_eq!(t.open_to(c, c), None, "a drive has nothing above it");
+    }
+}
