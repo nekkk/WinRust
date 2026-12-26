@@ -1,0 +1,208 @@
+#![allow(unsafe_op_in_unsafe_fn)]
+//! The folder tree of the left pane: the arrow of a drive opens its folders below it, theirs open in the same way
+//! (window menu: "Folder tree" and "Expand to open folder", both off by default).
+//!
+//! It costs nothing until a drive is opened. A folder is read when it is opened and on a worker (`read.rs`), the pane paints only
+//! the rows on screen, and open folders are looked at again when the list shows a folder or the window comes to the front.
+//! `model.rs` has the logic without the window.
+use super::*;
+use super::nav_pins::NAV;
+mod model;
+mod read;
+pub(crate) use model::{Branch, Fold};
+use model::{Tree, key};
+pub(crate) use read::TreeMsg;
+use std::sync::OnceLock;
+
+const ON_FILE: &str = "nav-tree";
+const FOLLOW_FILE: &str = "nav-tree-follow";
+const STEP: i32 = 14; // DIP a level is moved to the right
+const ARROW_W: i32 = 18; // DIP from a row's start: a click there folds
+
+static SHOWN: OnceLock<AtomicBool> = OnceLock::new();
+static FOLLOWS: OnceLock<AtomicBool> = OnceLock::new();
+thread_local! {
+    static TREE: RefCell<Tree> = RefCell::new(Tree::default());
+    static GOAL: RefCell<Option<PathBuf>> = const { RefCell::new(None) }; // the folder the tree is being opened to
+}
+
+fn marker(name: &str) -> PathBuf { mixed_marker().with_file_name(name) }
+fn shown() -> &'static AtomicBool { SHOWN.get_or_init(|| AtomicBool::new(marker(ON_FILE).exists())) }
+fn follows() -> &'static AtomicBool { FOLLOWS.get_or_init(|| AtomicBool::new(marker(FOLLOW_FILE).exists())) }
+/// The drives of the left pane have arrows.
+pub(crate) fn on() -> bool { shown().load(Relaxed) }
+/// The tree opens down to the folder on screen.
+pub(crate) fn follow() -> bool { follows().load(Relaxed) }
+
+fn keep(name: &str, there: bool) {
+    let p = marker(name);
+    if there {
+        let _ = fs::create_dir_all(p.parent().unwrap_or(&p));
+        let _ = fs::write(p, "1");
+    } else {
+        let _ = fs::remove_file(p);
+    }
+}
+
+pub(crate) fn toggle() {
+    keep(ON_FILE, !shown().fetch_xor(true, Relaxed));
+    GOAL.set(None);
+    nav_refresh();
+    if on() && follow() { reveal(&cur_dir()); }
+}
+
+pub(crate) fn toggle_follow() {
+    keep(FOLLOW_FILE, !follows().fetch_xor(true, Relaxed));
+    GOAL.set(None);
+    if on() && follow() { reveal(&cur_dir()); }
+}
+
+pub(crate) fn label() -> &'static str {
+    t!("Дерево папок", "Folder tree", ar: "شجرة المجلدات", ja: "フォルダー ツリー", pt: "Árvore de pastas", zh: "文件夹树", cs: "Strom složek", es: "Árbol de carpetas", de: "Ordnerstruktur", fr: "Arborescence des dossiers", tr: "Klasör ağacı", tw: "資料夾樹狀結構", ko: "폴더 트리", uk: "Дерево тек", pl: "Drzewo folderów")
+}
+
+pub(crate) fn follow_label() -> &'static str {
+    t!("Разворачивать до открытой папки", "Expand to open folder", ar: "التوسيع إلى المجلد المفتوح", ja: "開いているフォルダーまで展開", pt: "Expandir até a pasta aberta", zh: "展开到打开的文件夹", cs: "Rozbalit k otevřené složce", es: "Expandir a la carpeta abierta", de: "Erweitern, um Ordner zu öffnen", fr: "Développer jusqu’au dossier ouvert", tr: "Açık klasöre kadar genişlet", tw: "展開到開啟的資料夾", ko: "열린 폴더까지 확장", uk: "Розгортати до відкритої теки", pl: "Rozwijaj do otwartego folderu")
+}
+
+/// A drive's place in the tree, None while it is switched off.
+pub(crate) fn drive() -> Option<Branch> { on().then_some(Branch { depth: 0, fold: Fold::Closed }) }
+
+/// The pane was filled anew: the open folders go back below their drives.
+pub(crate) fn weave(rows: &mut Vec<NavItem>) { TREE.with_borrow(|t| t.weave(rows)); }
+
+/// A row below a drive, not the drive itself.
+pub(crate) fn below(it: &NavItem) -> bool { it.tree.is_some_and(|b| b.depth > 0) }
+
+/// How far a row is moved to the right (px): a whole step a level, but its name keeps room in a narrow pane.
+pub(crate) fn inset(it: &NavItem, width: i32) -> i32 {
+    it.tree.map_or(0, |b| (sc(STEP) * i32::from(b.depth)).min((width - sc(130)).max(0)))
+}
+
+/// The arrow before a row's icon; `left` is where the row starts.
+pub(crate) unsafe fn paint_arrow(dc: HDC, it: &NavItem, left: i32, line: &RECT) {
+    let glyph = match it.tree.map(|b| b.fold) { Some(Fold::Open) => "\u{E70D}", Some(Fold::Closed) => "\u{E76C}", _ => return };
+    SelectObject(dc, kept_font(9, 400, winrust_common::style::icon_face()) as HFONT);
+    text(dc, glyph, rc(left + sc(3), line.top, left + sc(ARROW_W), line.bottom), pal().dim, DT_CENTER);
+}
+
+unsafe fn pane() -> (HWND, RECT) {
+    let (h, mut cr) = (NAVWND.get() as HWND, RECT::default());
+    GetClientRect(h, &mut cr);
+    (h, cr)
+}
+
+/// A folder of a drive that is no network share: it can be looked at without waiting for another computer.
+fn local(path: &Path) -> bool { path.to_string_lossy().bytes().next().is_some_and(known_local_drive) }
+
+/// A press at (x, y): true = it was on the tree and is done. The arrow folds, the rest of a folder's row opens the folder.
+pub(crate) unsafe fn press(h: HWND, x: i32, y: i32) -> bool {
+    let Some(i) = nav_row_at(y) else { return false };
+    let Some((path, branch, inset)) = NAV.with_borrow(|n| n.get(i).and_then(|it| Some((it.path.clone(), it.tree?, inset(it, pane().1.right))))) else { return false };
+    if x < sc(8) + inset + sc(ARROW_W) && branch.fold != Fold::Leaf {
+        flip(h, path, branch.fold == Fold::Closed);
+        return true;
+    }
+    if branch.depth == 0 { return false; } // a drive opens as it does without the tree
+    PRESS.set((NAV_HOT_KEY + i as i32, now()));
+    InvalidateRect(h, ptr::null(), 0);
+    let _ = wm::TREE.post(GetParent(h) as isize, TreeMsg::Open(path)); // by its path: rows can come and go before the message
+    true
+}
+
+unsafe fn flip(h: HWND, path: PathBuf, open: bool) {
+    GOAL.set(None); // the user takes over
+    let unread = TREE.with_borrow_mut(|t| t.set_open(&path, open));
+    relay(Some(&path), open);
+    if unread {
+        let probe = local(&path);
+        read::ask(GetParent(h), path, probe);
+    } else if open { look(); }
+}
+
+/// Lays out the rows again. The row of `anchor` stays where it is, or else the first one on screen; `fit`: what is below `anchor`
+/// comes into view as far as there is room.
+unsafe fn relay(anchor: Option<&Path>, fit: bool) {
+    let (h, cr) = pane();
+    let anchor = anchor.map(key);
+    let (at, top) = NAV.with_borrow(|n| {
+        let rows = || pane_rows(n, cr.bottom, NAVSCROLL.get());
+        rows().find(|(_, it, _)| anchor.is_some() && it.tree.is_some() && Some(key(&it.path)) == anchor).or_else(|| rows().next())
+            .map_or((None, 0), |(_, it, y)| (Some((it.path.clone(), it.tree.map(|_| ()))), y))
+    });
+    cancel_nav_drag();
+    NAV.with_borrow_mut(weave);
+    let scroll = NAV.with_borrow(|n| {
+        let mut y = sc(8);
+        let mut rows = n.iter().map(|it| { let top = y; y += nav_h(it); (top, it) });
+        let (from, it) = rows.by_ref().find(|(_, it)| at.as_ref().is_some_and(|(p, t)| it.path == *p && it.tree.map(|_| ()) == *t))?;
+        let mut scroll = from - top;
+        if fit && let Some(depth) = it.tree.map(|b| b.depth) {
+            let end = rows.take_while(|(_, it)| it.tree.is_some_and(|b| b.depth > depth)).last().map_or(0, |(top, it)| top + nav_h(it));
+            scroll = scroll.max((end + sc(8) - cr.bottom).min(from - sc(8)));
+        }
+        Some(scroll)
+    });
+    // while no folder is open the drives can be docked to the bottom of the pane: their rows stay where they are then
+    if let Some(s) = scroll.filter(|_| NAV.with_borrow(|n| docked_drives(n, cr.bottom, NAVSCROLL.get()).is_none())) { NAVSCROLL.set(nav_clamp(s, 0, nav_content(), cr.bottom)); }
+    let mut pt = POINT::default();
+    if NAVHOT.get() >= 0 && GetCursorPos(&mut pt) != 0 && ScreenToClient(h, &mut pt) != 0 { NAVHOT.set(nav_row_at(pt.y).map_or(-1, |i| i as i32)); }
+    nav_dirty();
+}
+
+/// A message of a worker or of a press; `h` is the main window.
+pub(crate) unsafe fn message(h: HWND, m: TreeMsg) {
+    let a = match m {
+        // `go`, not `open_path`: a file that took the name of a folder since the last look must not be started
+        TreeMsg::Open(path) => return go(h, path),
+        TreeMsg::Read(a) => a,
+    };
+    if a.kids.is_none() { GOAL.set(None); } // no way through
+    let first = a.asked && TREE.with_borrow(|t| t.is_open(&a.path));
+    if TREE.with_borrow_mut(|t| t.take(&a.path, a.stamp, a.kids)) && on() { relay(first.then_some(&a.path), first && GOAL.with_borrow(Option::is_none)); }
+    if GOAL.with_borrow(Option::is_some) { advance(h); }
+}
+
+/// The list shows `dir`: folders that changed are read again, and the tree opens down to it when that is switched on.
+pub(crate) fn arrived(dir: &Path, folders: bool, moved: bool) {
+    if NAVWND.get() == 0 || !on() { return; }
+    if folders && TREE.with_borrow_mut(|t| t.has_folders(dir)) { unsafe { relay(None, false) }; }
+    look();
+    if moved && follow() { reveal(dir); }
+}
+
+/// Reads the open folders on local disks again if they changed.
+pub(crate) fn look() {
+    if NAVWND.get() == 0 || !on() { return; }
+    let mut open = NAV.with_borrow(|n| TREE.with_borrow(|t| t.open_rows(n)));
+    open.retain(|(p, _)| local(p));
+    read::look(unsafe { GetParent(NAVWND.get() as HWND) }, open);
+}
+
+fn reveal(dir: &Path) {
+    if !dir.is_absolute() { return; } // a place without a folder: This PC, the network
+    GOAL.set(Some(dir.into()));
+    unsafe { advance(GetParent(NAVWND.get() as HWND)) };
+}
+
+/// Opens the next folders on the way to the goal; at the goal its row is brought into view.
+unsafe fn advance(h: HWND) {
+    let Some(dir) = GOAL.with_borrow(Clone::clone) else { return };
+    let root = NAV.with_borrow(|n| n.iter().find(|it| it.tree.is_some_and(|b| b.depth == 0) && dir.starts_with(&it.path)).map(|it| it.path.clone()));
+    let Some(root) = root else { GOAL.set(None); return };
+    if let Some(next) = TREE.with_borrow_mut(|t| t.open_to(&root, &dir)) {
+        let probe = local(&next);
+        return read::ask(h, next, probe);
+    }
+    GOAL.set(None);
+    relay(None, false);
+    let (cr, dir) = (pane().1, key(&dir));
+    let place = NAV.with_borrow(|n| {
+        let mut y = sc(8);
+        n.iter().find_map(|it| { let top = y; y += nav_h(it); (it.tree.is_some() && key(&it.path) == dir).then_some((top, y)) })
+    });
+    let docked = NAV.with_borrow(|n| docked_drives(n, cr.bottom, NAVSCROLL.get()).is_some());
+    let Some((top, end)) = place.filter(|_| !docked) else { return };
+    let s = NAVSCROLL.get();
+    if top < s || end > s + cr.bottom { NAVSCROLL.set(nav_clamp(top - cr.bottom / 3, 0, nav_content(), cr.bottom)); nav_dirty(); }
+}
