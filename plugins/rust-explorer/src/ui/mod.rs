@@ -32,6 +32,7 @@ mod nav_bar;
 mod nav_layout;
 mod nav_paint;
 pub(crate) mod nav_icons;
+pub(crate) mod nav_tree;
 #[cfg(test)]
 mod tests;
 
@@ -104,6 +105,8 @@ pub(crate) const CMD_END: i32 = CMD + CMD_GLYPHS.len() as i32;
 pub(crate) const TAB: i32 = 100; // + index
 pub(crate) const CLOSE: i32 = 200; // + index
 pub(crate) const CRUMB: i32 = 400; // + index: a part of the path in the address pill
+pub(crate) const NAV_HOT_KEY: i32 = 400_000; // + row: hover and press of the left pane (a folder tree can have very many rows)
+pub(crate) const NAV_HERE_KEY: i32 = 100_000_000; // + row: the folder on screen
 
 thread_local! {
     pub(crate) static CRUMBS: RefCell<Vec<(RECT, PathBuf)>> = const { RefCell::new(Vec::new()) }; // where each path part was painted

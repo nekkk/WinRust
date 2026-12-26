@@ -106,17 +106,19 @@ pub(crate) unsafe fn nav_scroll(hwnd: HWND, by: i32) {
     if NAVSCROLL.replace(s) != s { InvalidateRect(hwnd, ptr::null(), 0); }
 }
 
+/// The rows on screen with their tops: drawing and clicks use the same ones.
+pub(crate) fn pane_rows(rows: &[NavItem], height: i32, scroll: i32) -> impl Iterator<Item = (usize, &NavItem, i32)> {
+    let mut y = sc(8) - scroll;
+    rows.iter().enumerate().filter_map(move |(i, it)| {
+        let top = y;
+        y += nav_h(it);
+        (y > 0 && top < height).then_some((i, it, top))
+    })
+}
+
 /// Any row under y: a section heading too.
 pub(crate) fn nav_row_at(y: i32) -> Option<usize> {
-    let mut top = sc(8) - NAVSCROLL.get();
-    NAV.with_borrow(|n| {
-        for (i, it) in n.iter().enumerate() {
-            let hgt = nav_h(it);
-            if y >= top && y < top + hgt { return Some(i); }
-            top += hgt;
-        }
-        None
-    })
+    NAV.with_borrow(|n| pane_rows(n, i32::MAX, NAVSCROLL.get()).find_map(|(i, it, top)| (y >= top && y < top + nav_h(it)).then_some(i)))
 }
 
 /// Item under y (None over headings or empty space).

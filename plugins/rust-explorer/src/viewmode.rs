@@ -20,10 +20,13 @@ pub(super) const SMOOTH_SCROLL: usize = ZEBRA_ROWS + 1;
 pub(super) const NAV_ICONS: usize = SMOOTH_SCROLL + 1;
 /// Menu id of "File type badges" (#2867).
 pub(super) const TYPE_BADGES: usize = NAV_ICONS + 1;
-/// Menu id of "Item check boxes" (#2759).
 /// Menu id of "Always show icons, never thumbnails" (#2856).
 pub(super) const ICONS_ONLY: usize = TYPE_BADGES + 1;
-pub(super) const CHECKS: usize = ICONS_ONLY + 1;
+/// Menu ids of "Folder tree" and "Expand to open folder" in the left pane.
+pub(super) const NAV_TREE: usize = ICONS_ONLY + 1;
+pub(super) const TREE_FOLLOW: usize = NAV_TREE + 1;
+/// Menu id of "Item check boxes" (#2759).
+pub(super) const CHECKS: usize = TREE_FOLLOW + 1;
 /// Picture sizes of the named icon views, in logical pixels.
 const VIEWS: [i32; 4] = [256, 96, 48, SMALL];
 
@@ -65,6 +68,8 @@ pub(super) unsafe fn append(m: HMENU) {
         menu::item(m, CHECKS, "\u{E73A}", ui::checks::label(), ui::checks::on());
         menu::item(m, ZEBRA_ROWS, "\u{E700}", ui::zebra::label(), ui::zebra::on());
         menu::item(m, SMOOTH_SCROLL, "\u{E962}", ui::smooth_scroll::label(), ui::smooth_scroll::on());
+        menu::item(m, NAV_TREE, "\u{E8B7}", ui::nav_tree::label(), ui::nav_tree::on());
+        if ui::nav_tree::on() { menu::item(m, TREE_FOLLOW, "\u{E8DA}", ui::nav_tree::follow_label(), ui::nav_tree::follow()); }
         menu::item(m, NAV_ICONS, "\u{E790}", ui::nav_icons::label(), ui::nav_icons::on());
         menu::item(m, TYPE_BADGES, "\u{EB9F}", ui::type_badges::label(), ui::type_badges::on());
         menu::item(m, ICONS_ONLY, "\u{E8A5}", icons_only::label(), icons_only::on());
@@ -90,6 +95,8 @@ pub(super) fn pick(h: HWND, id: usize) {
     if id == COMPACT_VIEW { return toggle_compact(); }
     if id == ZEBRA_ROWS { return ui::zebra::toggle(); }
     if id == SMOOTH_SCROLL { return ui::smooth_scroll::toggle(); }
+    if id == NAV_TREE { return ui::nav_tree::toggle(); }
+    if id == TREE_FOLLOW { return ui::nav_tree::toggle_follow(); }
     if id == NAV_ICONS { return ui::nav_icons::toggle(); }
     if id == CHECKS { return ui::checks::toggle(); }
     if id == TYPE_BADGES { return ui::type_badges::toggle(h); }
@@ -124,7 +131,7 @@ mod tests {
     #[test]
     fn view_menu_ids_are_covered_and_disjoint_from_ownstyle() {
         let range = FIRST..=CHECKS;
-        for id in [FIRST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, TYPE_BADGES, ICONS_ONLY, CHECKS] {
+        for id in [FIRST, DETAILS, APPLY_ALL, COMPACT_VIEW, ZEBRA_ROWS, SMOOTH_SCROLL, NAV_ICONS, TYPE_BADGES, ICONS_ONLY, NAV_TREE, TREE_FOLLOW, CHECKS] {
             assert!(range.contains(&id), "{id} must stay inside FIRST..=CHECKS");
         }
         const { assert!(CHECKS < ownstyle::FIRST, "View menu ids must stay below ownstyle::FIRST") };
