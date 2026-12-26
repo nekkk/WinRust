@@ -38,7 +38,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
     let spacing = compact::cur();
     let right = cr.right - sc(8) - nav_bar::room(&cr); // where the rows end
     NAV.with_borrow(|n| {
-        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
+        let here = n.iter().enumerate().filter(|(_, it)| !it.path.as_os_str().is_empty() && nav_tree::near(&it.path, &cur) && is_inside(&cur, &it.path.to_string_lossy().to_lowercase())).max_by_key(|(_, it)| (it.path.as_os_str().len(), nav_tree::follow() || !nav_tree::below(it), it.glyph != FAVORITE_GLYPH)).map(|(i, _)| i);
         for (i, it, y) in pane_rows(n, cr.bottom, NAVSCROLL.get()) {
             if this_pc(&it.path) { fill(dc, rc(sc(12), y, cr.right - sc(12), y + 1), pal().line, 0); }
             if it.path.as_os_str().is_empty() {
@@ -47,16 +47,18 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
             }
             let hgt = nav_h(it);
             let r = rc(sc(8), y, right, y + hgt);
-            let (th, ta) = (hv(5000 + i as i32, hot == i as i32), hv(6000 + i as i32, here == Some(i)));
-            let p = press_t(5000 + i as i32);
+            let (th, ta) = (hv(NAV_HOT_KEY + i as i32, hot == i as i32), hv(NAV_HERE_KEY + i as i32, here == Some(i)));
+            let p = press_t(NAV_HOT_KEY + i as i32);
             if th.max(ta) > 0.01 || p > 0.0 { fill(dc, r, mix(mix(mix(pal().bg, pal().hover, th), pal().active, ta), pal().accent, 0.3 * p), sc(10)); }
             if ta > 0.01 { fill(dc, rc(r.left, y + sc(10), r.left + sc(3), y + hgt - sc(10)), mix(pal().active, pal().accent, ta), sc(3)); }
             let label = labels::color(&it.path);
-            let inset = if it.glyph == FAVORITE_GLYPH { sc(12) } else { 0 }; // below "Favorites"
-            let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row)); // the title line (a drive has its usage bar below it)
+            let favorite = it.glyph == FAVORITE_GLYPH;
+            let inset = if favorite { sc(12) } else { nav_tree::inset(it, cr.right) }; // below "Favorites" or a drive
+            let line = rc(r.left + inset, y, r.right, y + sc(spacing.nav_row).min(hgt)); // the title line (a drive has its usage bar below it)
+            nav_tree::paint_arrow(dc, it, line.left, &line);
             // a drive shows its own coloured icon, as in Explorer; other rows theirs when that is switched on, else a glyph
             let own = DRIVES.with_borrow(|d| d.iter().find(|d| Path::new(&d.root) == it.path).map(drive_icon));
-            let icon = own.unwrap_or_else(|| if inset > 0 { -1 } else { nav_icons::icon(&it.path) });
+            let icon = own.unwrap_or_else(|| if favorite { -1 } else { nav_icons::icon(&it.path) });
             let himl = if icon >= 0 { small_icons() } else { 0 };
             if himl != 0 {
                 let (mut iw, mut ih) = (0, 0);
@@ -64,7 +66,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 ImageList_Draw(himl as _, icon, dc, line.left + sc(25) - iw / 2, (line.top + line.bottom - ih) / 2, ILD_TRANSPARENT);
             } else {
                 SelectObject(dc, f_glyph);
-                let ink = label.filter(|_| inset > 0).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
+                let ink = label.filter(|_| favorite).unwrap_or_else(|| mix(pal().dim, pal().accent, ta));
                 text(dc, it.glyph, rc(line.left + sc(10), line.top, line.left + sc(40), line.bottom), ink, DT_CENTER);
             }
             SelectObject(dc, f_txt);
@@ -76,7 +78,7 @@ pub(crate) unsafe fn paint_nav(hwnd: HWND) {
                 SelectObject(dc, f_txt);
                 end -= sc(18);
             }
-            if let Some(c) = label.filter(|_| inset == 0) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
+            if let Some(c) = label.filter(|_| !favorite) { spot(dc, end - sc(8), (line.top + line.bottom) / 2, c); end -= sc(18); }
             text(dc, &it.title, rc(line.left + sc(48), line.top, end, line.bottom), mix(pal().dim, pal().text, ta.max(th)), DT_LEFT);
             if let Some(drive) = it.cap {
                 let bar = rc(r.left + sc(48), y + sc(spacing.nav_bar), r.right - sc(14), y + sc(spacing.nav_bar + 4));
@@ -222,7 +224,7 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
         WM_MBUTTONDOWN => {
             if NAV_DRAG.get().is_none() && NAVDRAG.get().is_none() && !nav_on_grip(h, x) && !nav_bar::hit(h, x) {
                 if let Some((i, _)) = nav_at(y).filter(|(_, p)| can_open_nav_in_tab(p)) {
-                    PRESS.set((5000 + i as i32, now()));
+                    PRESS.set((NAV_HOT_KEY + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);
                     PostMessageW(GetParent(h), WM_UI, 30, i as isize);
                 }
@@ -240,13 +242,14 @@ pub unsafe extern "system" fn nav_proc(h: HWND, m: u32, wp: WPARAM, lp: LPARAM) 
                 InvalidateRect(h, ptr::null(), 0);
             } else if nav_bar::hit(h, x) {
                 nav_bar::press(h, y);
+            } else if nav_tree::press(h, x, y) { // an arrow or a folder of the tree
             } else if let Some(i) = nav_row_at(y) {
                 if let Some(sec) = NAV.with_borrow(|n| n.get(i).and_then(|it| it.sec)) {
                     set_section_folded(sec, !section_folded(sec));
                     NAVHOT.set(-1);
                     nav_refresh();
                 } else {
-                    PRESS.set((5000 + i as i32, now()));
+                    PRESS.set((NAV_HOT_KEY + i as i32, now()));
                     InvalidateRect(h, ptr::null(), 0);
                     if drag_range(i).is_some() {
                         // a pin or favorite can be dragged to another place: it opens on the release unless it moved
