@@ -1,5 +1,6 @@
 name: verificacao
 on: { push: { branches: [verificacao] } }
+concurrency: { group: v, cancel-in-progress: true }
 permissions: { contents: write }
 jobs:
   tela:

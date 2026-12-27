@@ -1,7 +1,7 @@
 use frame_desktop_host::*;
 use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
 fn main() {
-    let mut host = DesktopHost::new(DesktopHostConfig::default()).expect("host");
+    let mut host = DesktopHost::new(DesktopHostConfig { composition_hint: SurfaceCompositionHint::LayeredChild, ..DesktopHostConfig::default() }).expect("host");
     println!("{:?}\n{}", host.embed_target().mode, host.embed_target().snapshot);
     let end = std::time::Instant::now() + std::time::Duration::from_secs(25);
     while std::time::Instant::now() < end {
