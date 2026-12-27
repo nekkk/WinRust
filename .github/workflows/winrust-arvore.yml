@@ -1,0 +1,80 @@
+# So neste fork: compila o WinRust completo deste ramo (projeto original + arvore de pastas), ensaia a atualizacao e publica.
+name: winrust-arvore
+on:
+  push:
+    branches: [arvore]
+  workflow_dispatch:
+permissions:
+  contents: write
+jobs:
+  winrust:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Testes do rust-explorer
+        run: cargo test -p rust-explorer --bin rust-explorer
+      - name: Compilar tudo
+        run: powershell -ExecutionPolicy Bypass -File scripts\build-all.ps1
+      - name: Montar pacote
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          New-Item -ItemType Directory saida, out | Out-Null
+          Copy-Item target/release/plugin-launcher.exe saida/WinRust-arvore.exe
+          $sha = (Get-FileHash saida/WinRust-arvore.exe -Algorithm SHA256).Hash
+          (Get-Content .github/fork/atualizar-winrust-arvore.ps1 -Raw).Replace('__SHA__', $sha) | Set-Content saida/atualizar-winrust-arvore.ps1 -Encoding utf8BOM -NoNewline
+      - name: Ensaio - 0.9.0 oficial e depois esta versao
+        shell: powershell
+        run: |
+          gh release download v0.9.0 -R HuhDept/WinRust -D oficial -p 'WinRust*.exe'
+          Get-ChildItem oficial | ForEach-Object { "$($_.Name) $($_.Length)" }
+          $of = (Get-ChildItem oficial -Filter *.exe | Where-Object Name -notmatch 'arm' | Select-Object -First 1).FullName
+          foreach ($n in 'rust-explorer', 'rust-settings') { $p = Start-Process $of "install $n --yes" -Wait -PassThru -WindowStyle Hidden; "install $n -> $($p.ExitCode)" }
+          $rx = "$env:ProgramFiles\rust-explorer\rust-explorer.exe"
+          $antes = (Get-FileHash $rx).Hash
+          powershell -NoProfile -ExecutionPolicy Bypass -File saida\atualizar-winrust-arvore.ps1
+          if ($LASTEXITCODE) { Get-Content "$env:ProgramData\plugin-launcher\install.log" -Tail 30; exit 1 }
+          $depois = (Get-FileHash $rx).Hash; $certo = (Get-FileHash payload\rust-explorer.exe).Hash
+          "antes $antes`ndepois $depois`nesperado $certo"
+          "AutoUpdate = $((Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\WinRust*').AutoUpdate)"
+          schtasks /query /tn WinRust-update /fo list
+          Get-Content "$env:ProgramData\plugin-launcher\install.log" -Tail 12 -Encoding UTF8
+          if ($depois -ne $certo -or $depois -eq $antes) { throw 'o rust-explorer instalado nao e o desta versao' }
+          exit 0
+      - name: Captura da arvore
+        shell: powershell
+        continue-on-error: true
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $c = "$env:APPDATA\rust-explorer"; New-Item -ItemType Directory -Force $c, 'C:\Projetos\WinRust\plugins\rust-explorer\src' | Out-Null; Set-Content "$c\nav-tree-follow" 1
+          Start-Process "$env:ProgramFiles\rust-explorer\rust-explorer.exe" 'C:\Projetos\WinRust\plugins\rust-explorer'; Start-Sleep 12
+          $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
+          [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$pwd\out\arvore.png")
+      - name: Publicar
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Compress-Archive saida/* WinRust-arvore.zip
+          @"
+          WinRust completo a partir do codigo mais recente do projeto (posterior ao 0.9.0, ainda sem release oficial), com a arvore de pastas no Rust Explorer.
+
+          Baixe ``WinRust-arvore.zip``, extraia e, nessa pasta, rode no PowerShell como administrador:
+
+          ``powershell -ExecutionPolicy Bypass -File .\atualizar-winrust-arvore.ps1``
+
+          Atualiza so os programas do WinRust que ja estao instalados e deixa a atualizacao automatica desligada. Para voltar ao oficial, rode com ``-Oficial``.
+          "@ | Set-Content notas.md
+          $tag = "arvore-$(Get-Date -Format yyyy.MM.dd).$env:GITHUB_RUN_NUMBER"
+          gh release create $tag --repo $env:GITHUB_REPOSITORY --target $env:GITHUB_SHA --latest --title "WinRust completo com arvore de pastas ($tag)" --notes-file notas.md WinRust-arvore.zip
+          if ($LASTEXITCODE) { exit 1 }
+      - name: Guardar captura
+        if: always()
+        continue-on-error: true
+        shell: pwsh
+        run: |
+          Copy-Item "$env:ProgramData\plugin-launcher\install.log" out -ErrorAction SilentlyContinue
+          git config user.name ci; git config user.email ci@users.noreply.github.com
+          git checkout --orphan img; git rm -rfq --cached .; git add -f out; git commit -qm captura; git push -f origin img:verificacao-imagens
