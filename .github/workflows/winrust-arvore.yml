@@ -55,7 +55,7 @@ jobs:
         continue-on-error: true
         run: |
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $c = "$env:APPDATA\rust-explorer"; New-Item -ItemType Directory -Force $c, 'C:\Projetos\WinRust\plugins\rust-explorer\src' | Out-Null; Set-Content "$c\nav-tree-follow" 1
+          $c = "$env:APPDATA\rust-explorer"; New-Item -ItemType Directory -Force $c, 'C:\Projetos\WinRust\plugins\rust-explorer\src' | Out-Null; Set-Content "$c\nav-tree" 1; Set-Content "$c\nav-tree-follow" 1
           Start-Process "$env:ProgramFiles\rust-explorer\rust-explorer.exe" 'C:\Projetos\WinRust\plugins\rust-explorer'; Start-Sleep 12
           $b = [Windows.Forms.SystemInformation]::VirtualScreen; $i = New-Object Drawing.Bitmap $b.Width, $b.Height
           [Drawing.Graphics]::FromImage($i).CopyFromScreen($b.Location, [Drawing.Point]::Empty, $b.Size); $i.Save("$pwd\out\arvore.png")
@@ -66,6 +66,8 @@ jobs:
           Compress-Archive saida/* WinRust-arvore.zip
           @"
           WinRust completo a partir do codigo mais recente do projeto (posterior ao 0.9.0, ainda sem release oficial), com a arvore de pastas no Rust Explorer.
+
+          A arvore vem desligada: ligue em "Arvore de pastas", no menu "..." do Rust Explorer (ou botao direito numa area vazia da pasta).
 
           Baixe ``WinRust-arvore.zip``, extraia e, nessa pasta, rode no PowerShell como administrador:
 
