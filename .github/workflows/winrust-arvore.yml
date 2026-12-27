@@ -4,6 +4,7 @@ on:
   push:
     branches: [arvore]
   workflow_dispatch:
+concurrency: { group: winrust-arvore, cancel-in-progress: true }
 permissions:
   contents: write
 jobs:
@@ -29,13 +30,14 @@ jobs:
           $sha = (Get-FileHash saida/WinRust-arvore.exe -Algorithm SHA256).Hash
           (Get-Content .github/fork/atualizar-winrust-arvore.ps1 -Raw).Replace('__SHA__', $sha) | Set-Content saida/atualizar-winrust-arvore.ps1 -Encoding utf8BOM -NoNewline
       - name: Ensaio - 0.9.0 oficial e depois esta versao
+        timeout-minutes: 15
         shell: powershell
         run: |
           gh release download v0.9.0 -R HuhDept/WinRust -D oficial -p 'WinRust*.exe'
           Get-ChildItem oficial | ForEach-Object { "$($_.Name) $($_.Length)" }
           $of = (Get-ChildItem oficial -Filter *.exe | Where-Object Name -notmatch 'arm' | Select-Object -First 1).FullName
           Start-Transcript out\ensaio.txt | Out-Null
-          foreach ($n in 'topbar', 'rust-explorer', 'rust-settings') { $p = Start-Process $of "install $n --yes" -Wait -PassThru -WindowStyle Hidden; "install $n -> $($p.ExitCode)" }
+          foreach ($n in 'topbar', 'rust-explorer', 'rust-settings') { $p = Start-Process $of "install $n --yes" -PassThru -WindowStyle Hidden; $null = $p.Handle; [void]$p.WaitForExit(300000); "install $n -> $($p.ExitCode)" }
           $rx = "$env:ProgramFiles\rust-explorer\rust-explorer.exe"
           $antes = (Get-FileHash $rx).Hash
           powershell -NoProfile -ExecutionPolicy Bypass -File saida\atualizar-winrust-arvore.ps1
