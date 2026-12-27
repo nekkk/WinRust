@@ -9,20 +9,6 @@ jobs:
     steps:
       - uses: actions/checkout@v4
         with: { fetch-depth: 0 }
-      - name: Compilar
-        shell: pwsh
-        run: |
-          mkdir bin
-          foreach ($p in 'main=origin/main','fix=origin/fix/live-wallpaper-next-to-icons','tree=origin/feature/folder-tree','final=origin/arvore-e-papel-de-parede') {
-            $n, $r = $p -split '=', 2
-            git worktree add ..\w-$n $r
-            pushd ..\w-$n; $env:CARGO_TARGET_DIR = "$env:RUNNER_TEMP\t"; cargo build -p rust-explorer; if ($LASTEXITCODE) { exit 1 }; popd
-            copy "$env:RUNNER_TEMP\t\debug\rust-explorer.exe" bin\$n.exe
-          }
-          git clone --depth 1 https://github.com/aliumutidiz/frame-rust ..\fr
-          mkdir ..\fr\crates\desktop-host\examples; copy verif\probe.rs ..\fr\crates\desktop-host\examples\
-          pushd ..\fr; $env:CARGO_TARGET_DIR = "$env:RUNNER_TEMP\f"; cargo build -p frame-desktop-host --example probe; if ($LASTEXITCODE) { exit 1 }; popd
-          copy "$env:RUNNER_TEMP\f\debug\examples\probe.exe" bin\
       - name: Capturar
         shell: powershell
         run: .\verif\run.ps1

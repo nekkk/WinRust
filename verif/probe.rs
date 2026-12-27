@@ -1,18 +1,28 @@
+//! Janela do frame-rust de verdade (DesktopHost) com um swapchain D3D11 em modo flip, como o wgpu faz.
 use frame_desktop_host::*;
-use windows::Win32::{Foundation::*, Graphics::Gdi::*, UI::WindowsAndMessaging::*};
+use windows::{Win32::{Foundation::*, Graphics::{Direct3D::*, Direct3D11::*, Dxgi::{*, Common::*}}}, core::Interface};
 fn main() {
-    let mut host = DesktopHost::new(DesktopHostConfig { composition_hint: SurfaceCompositionHint::LayeredChild, ..DesktopHostConfig::default() }).expect("host");
+    let mut host = DesktopHost::new(DesktopHostConfig::default()).expect("host");
     println!("{:?}\n{}", host.embed_target().mode, host.embed_target().snapshot);
-    let end = std::time::Instant::now() + std::time::Duration::from_secs(25);
-    while std::time::Instant::now() < end {
-        let _ = host.poll_events(true);
-        for w in host.windows() { unsafe {
-            let h = w.hwnd();
-            if GetWindowLongPtrW(h, GWL_EXSTYLE) as u32 & WS_EX_LAYERED.0 != 0 { let _ = SetLayeredWindowAttributes(h, COLORREF(0), 255, LWA_ALPHA); }
-            let dc = GetDC(Some(h));
-            for i in 0..48 { let b = CreateSolidBrush(COLORREF(0x502000 + (i * 4 << 8) as u32)); FillRect(dc, &RECT { left: 0, top: i * 24, right: 4000, bottom: i * 24 + 24 }, b); let _ = DeleteObject(b.into()); }
-            ReleaseDC(Some(h), dc);
-        } }
-        std::thread::sleep(std::time::Duration::from_millis(400));
+    unsafe {
+        let (mut dev, mut ctx) = (None, None);
+        D3D11CreateDevice(None, D3D_DRIVER_TYPE_WARP, HMODULE::default(), D3D11_CREATE_DEVICE_BGRA_SUPPORT, None, D3D11_SDK_VERSION, Some(&mut dev), None, Some(&mut ctx)).unwrap();
+        let (dev, ctx) = (dev.unwrap(), ctx.unwrap());
+        let f: IDXGIFactory2 = dev.cast::<IDXGIDevice>().unwrap().GetAdapter().unwrap().GetParent().unwrap();
+        let desc = DXGI_SWAP_CHAIN_DESC1 { Width: 0, Height: 0, Format: DXGI_FORMAT_B8G8R8A8_UNORM, SampleDesc: DXGI_SAMPLE_DESC { Count: 1, Quality: 0 }, BufferUsage: DXGI_USAGE_RENDER_TARGET_OUTPUT, BufferCount: 2, SwapEffect: DXGI_SWAP_EFFECT_FLIP_DISCARD, AlphaMode: DXGI_ALPHA_MODE_IGNORE, ..Default::default() };
+        let chains: Vec<_> = host.windows().iter().map(|w| f.CreateSwapChainForHwnd(&dev, w.hwnd(), &desc, None, None).unwrap()).collect();
+        println!("chains {}", chains.len());
+        let end = std::time::Instant::now() + std::time::Duration::from_secs(25);
+        while std::time::Instant::now() < end {
+            let _ = host.poll_events(true);
+            for c in &chains {
+                let t: ID3D11Texture2D = c.GetBuffer(0).unwrap();
+                let mut v = None;
+                dev.CreateRenderTargetView(&t, None, Some(&mut v)).unwrap();
+                ctx.ClearRenderTargetView(v.as_ref().unwrap(), &[0.05, 0.55, 0.45, 1.0]);
+                let _ = c.Present(1, DXGI_PRESENT(0)).ok();
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 }
