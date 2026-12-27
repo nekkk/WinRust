@@ -1,3 +1,4 @@
+$ErrorActionPreference = 'Continue'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
 Add-Type @"
 using System; using System.Runtime.InteropServices;
@@ -18,14 +19,14 @@ function Layered { $p = [U]::FindWindowW('Progman','rs-desktop'); $l = [U]::Find
 New-Item -ItemType Directory -Force "$env:ProgramData\WinRust" | Out-Null; Set-Content "$env:ProgramData\WinRust\lang.txt" 'en' -NoNewline
 foreach ($d in 'Projects\WinRust\common\src','Projects\WinRust\plugins\rust-explorer\src\ui','Projects\WinRust\plugins\rust-explorer\src\listing','Projects\WinRust\plugins\topbar','Projects\WinRust\docs','Projects\frame-rust\crates\ui','Projects\Notes') { New-Item -ItemType Directory -Force "C:\$d" | Out-Null }
 Set-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Winlogon' AutoRestartShell 0
-Shot 'runner'
+Start-Transcript out\t.txt | Out-Null; Get-Process WindowsTerminal -ErrorAction SilentlyContinue | % { $_.MainWindowHandle } | % { [void][U]::MoveWindow($_, 1000, 700, 300, 200, $true) }; Shot 'runner'
 (Get-CimInstance Win32_OperatingSystem).Caption | Tee-Object out\log.txt
 $cfg = "$env:APPDATA\rust-explorer"; New-Item -ItemType Directory -Force $cfg | Out-Null
 foreach ($v in 'tree','final') {
   Set-Content "$cfg\nav-tree-follow" 1
-  $p = Start-Process "bin\$v.exe" 'C:\Projects\WinRust\plugins\rust-explorer' -PassThru; Start-Sleep 8; $p.Refresh()
+  Start-Process "bin\$v.exe" 'C:\Projects\WinRust\plugins\rust-explorer'; Start-Sleep 8; $w = @(Get-Process $v | ? MainWindowTitle)[0].MainWindowHandle
   Get-Process | ? MainWindowTitle | % { "$($_.Name) $($_.MainWindowTitle)" } | Add-Content out\log.txt
-  [void][U]::MoveWindow($p.MainWindowHandle, 10, 10, 1000, 720, $true); [void][U]::SetForegroundWindow($p.MainWindowHandle); Start-Sleep 3; Shot "tree-$v"
+  [void][U]::MoveWindow($w, 10, 10, 1000, 720, $true); [void][U]::SetForegroundWindow($w); Start-Sleep 3; Shot "tree-$v"
   Get-Process $v -ErrorAction SilentlyContinue | Stop-Process -Force; Start-Sleep 1; Remove-Item "$cfg\nav-tree-follow"
 }
 taskkill /f /im explorer.exe; Start-Sleep 2
