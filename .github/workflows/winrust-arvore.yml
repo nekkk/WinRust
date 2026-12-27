@@ -14,6 +14,8 @@ jobs:
       GH_TOKEN: ${{ github.token }}
     steps:
       - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+        with: { workspaces: ". \n plugins/rust-search", cache-all-crates: true, cache-on-failure: true }
       - name: Testes do rust-explorer
         run: cargo test -p rust-explorer --bin rust-explorer
       - name: Compilar tudo
@@ -32,7 +34,8 @@ jobs:
           gh release download v0.9.0 -R HuhDept/WinRust -D oficial -p 'WinRust*.exe'
           Get-ChildItem oficial | ForEach-Object { "$($_.Name) $($_.Length)" }
           $of = (Get-ChildItem oficial -Filter *.exe | Where-Object Name -notmatch 'arm' | Select-Object -First 1).FullName
-          foreach ($n in 'rust-explorer', 'rust-settings') { $p = Start-Process $of "install $n --yes" -Wait -PassThru -WindowStyle Hidden; "install $n -> $($p.ExitCode)" }
+          Start-Transcript out\ensaio.txt | Out-Null
+          foreach ($n in 'topbar', 'rust-explorer', 'rust-settings') { $p = Start-Process $of "install $n --yes" -Wait -PassThru -WindowStyle Hidden; "install $n -> $($p.ExitCode)" }
           $rx = "$env:ProgramFiles\rust-explorer\rust-explorer.exe"
           $antes = (Get-FileHash $rx).Hash
           powershell -NoProfile -ExecutionPolicy Bypass -File saida\atualizar-winrust-arvore.ps1
@@ -43,6 +46,7 @@ jobs:
           schtasks /query /tn WinRust-update /fo list
           Get-Content "$env:ProgramData\plugin-launcher\install.log" -Tail 12 -Encoding UTF8
           if ($depois -ne $certo -or $depois -eq $antes) { throw 'o rust-explorer instalado nao e o desta versao' }
+          Stop-Transcript | Out-Null
           exit 0
       - name: Captura da arvore
         shell: powershell
