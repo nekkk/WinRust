@@ -12,7 +12,10 @@ if (-not $eu.IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
 if (-not (Test-Path $instalado)) { throw "Nao achei $instalado. O WinRust esta instalado?" }
 
 function Rodar($exe, $argumentos) {
-    $p = Start-Process $exe -ArgumentList $argumentos -Wait -PassThru -WindowStyle Hidden
+    # sem -Wait: ele esperaria tambem a barra e a area de trabalho que o instalador abre, e nunca terminaria
+    $p = Start-Process $exe -ArgumentList $argumentos -PassThru -WindowStyle Hidden
+    $null = $p.Handle   # sem isto o ExitCode vem vazio
+    if (-not $p.WaitForExit(900000)) { throw "'$argumentos' nao terminou em 15 minutos. Veja o fim de $env:ProgramData\plugin-launcher\install.log" }
     if ($p.ExitCode) { throw "'$argumentos' terminou com erro $($p.ExitCode). Veja o fim de $env:ProgramData\plugin-launcher\install.log" }
 }
 
