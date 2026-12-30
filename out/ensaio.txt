@@ -1,0 +1,46 @@
+﻿**********************
+Windows PowerShell transcript start
+Start time: 20261230013951
+Username: runnervm8z2it\runneradmin
+RunAs User: runnervm8z2it\runneradmin
+Configuration Name: 
+Machine: runnervm8z2it (Microsoft Windows NT 10.0.26100.0)
+Host Application: C:\Windows\System32\WindowsPowerShell\v1.0\powershell.EXE -command . 'D:\a\_temp\a33db24c-6a57-4c9a-9e2e-f75cc8ec8935.ps1'
+Process ID: 7460
+PSVersion: 5.1.26100.34029
+PSEdition: Desktop
+PSCompatibleVersions: 1.0, 2.0, 3.0, 4.0, 5.0, 5.1.26100.34029
+BuildVersion: 10.0.26100.34029
+CLRVersion: 4.0.30319.42000
+WSManStackVersion: 3.0
+PSRemotingProtocolVersion: 2.3
+SerializationVersion: 1.1.0.1
+**********************
+install topbar -> 0
+install rust-explorer -> 0
+install rust-settings -> 0
+automatic updates disabled
+topbar updated. Warnings: 1 (see %ProgramData%\plugin-launcher\install.log).
+rust-explorer updated.
+rust-settings updated.
+antes 073054EAECC4F1BA30C75EF42FF36ABAAEFD74726250FA39139102A665F89940
+depois E62757B30E3A6E2FA72FCEB0537B51928277F19EE878495BA36318E0E59C8529
+esperado E62757B30E3A6E2FA72FCEB0537B51928277F19EE878495BA36318E0E59C8529
+AutoUpdate = 0
+
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594802] autoupdate: automatic updates disabled
+[1798594807] topbar: updated restore point was not created: powershell -NoProfile -Command Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS: Checkpoint-Computer : This functionality is not supported on this operating system.
+At line:1 char:1
++ Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594807] rust-explorer: updated
+[1798594808] rust-settings: updated
+**********************
+Windows PowerShell transcript end
+End time: 20261230014008
+**********************

@@ -1,0 +1,27 @@
+[1798594797] topbar: installed restore point was not created: powershell -NoProfile -Command Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS: Checkpoint-Computer : This functionality is not supported on this operating system.
+At line:1 char:1
++ Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594799] rust-explorer: installed restore point was not created: powershell -NoProfile -Command Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS: Checkpoint-Computer : This functionality is not supported on this operating system.
+At line:1 char:1
++ Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594801] rust-settings: installed restore point was not created: powershell -NoProfile -Command Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS: Checkpoint-Computer : This functionality is not supported on this operating system.
+At line:1 char:1
++ Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594802] autoupdate: automatic updates disabled
+[1798594807] topbar: updated restore point was not created: powershell -NoProfile -Command Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType MODIFY_SETTINGS: Checkpoint-Computer : This functionality is not supported on this operating system.
+At line:1 char:1
++ Checkpoint-Computer -Description 'Plugin Launcher' -RestorePointType  ...
++ ~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~~
+    + CategoryInfo          : InvalidOperation: (:) [Checkpoint-Computer], ArgumentException
+    + FullyQualifiedErrorId : CheckpointComputerNotSupported,Microsoft.PowerShell.Commands.CheckpointComputerCommand
+[1798594807] rust-explorer: updated 
+[1798594808] rust-settings: updated 
